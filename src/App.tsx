@@ -4,10 +4,10 @@ type Section = "inicio" | "planejamento" | "atividades" | "turmas" | "diario" | 
 type School = { id: string; name: string; city: string; notes: string };
 type ClassGroup = { id: string; schoolId: string; name: string; grade: string; shift: string; year: string };
 type Student = { id: string; classId: string; name: string; registration: string; notes: string };
-type Database = { schools: School[]; classes: ClassGroup[]; students: Student[] };
+type PlanItem = { id: string; classId: string; year: string; term: string; modality: string; objective: string; contents: string; assessment: string };\ntype Database = { schools: School[]; classes: ClassGroup[]; students: Student[]; plans: PlanItem[] };
 
 const STORAGE_KEY = "ef-em-movimento-2027-v1";
-const emptyDb: Database = { schools: [], classes: [], students: [] };
+const emptyDb: Database = { schools: [], classes: [], students: [], plans: [] };
 const navigation: { id: Section; label: string; icon: string }[] = [
   { id: "inicio", label: "Visão geral", icon: "⌂" },
   { id: "planejamento", label: "Planejamento", icon: "▤" },
@@ -33,7 +33,7 @@ function readDatabase(): Database {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return emptyDb;
     const parsed = JSON.parse(raw) as Partial<Database>;
-    return { schools: parsed.schools ?? [], classes: parsed.classes ?? [], students: parsed.students ?? [] };
+    return { schools: parsed.schools ?? [], classes: parsed.classes ?? [], students: parsed.students ?? [], plans: parsed.plans ?? [] };
   } catch { return emptyDb; }
 }
 
@@ -47,7 +47,7 @@ function App() {
   const [classFilter, setClassFilter] = useState("all");
   const [editing, setEditing] = useState<{ type: "school" | "class" | "student"; id?: string } | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState("");\n  const [planForm, setPlanForm] = useState({ classId: "", term: "1º bimestre", modality: "Futsal", objective: "", contents: "", assessment: "" });\n  const [planSearch, setPlanSearch] = useState("");
   const current = sectionText[active];
 
   useEffect(() => { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); }, [db]);
@@ -101,7 +101,7 @@ function App() {
       try {
         const parsed = JSON.parse(String(reader.result));
         const data = parsed.data ?? parsed;
-        if (!Array.isArray(data.schools) || !Array.isArray(data.classes) || !Array.isArray(data.students)) throw new Error("Formato inválido");
+        if (!Array.isArray(data.schools) || !Array.isArray(data.classes) || !Array.isArray(data.students)) throw new Error("Formato inválido");\n        data.plans = Array.isArray(data.plans) ? data.plans : [];
         if (window.confirm("A importação substituirá os cadastros atuais deste navegador. Deseja continuar?")) {
           setDb(data); setNotice("Backup importado com sucesso.");
         }
@@ -111,7 +111,7 @@ function App() {
   }
 
   const schoolName = (id: string) => db.schools.find(x => x.id === id)?.name ?? "Escola não encontrada";
-  const className = (id: string) => db.classes.find(x => x.id === id)?.name ?? "Turma não encontrada";
+  const className = (id: string) => db.classes.find(x => x.id === id)?.name ?? "Turma não encontrada";\n  function savePlan(e: React.FormEvent) { e.preventDefault(); if (!planForm.classId || !planForm.objective.trim() || !planForm.contents.trim()) { setNotice("Selecione a turma e informe objetivo e conteúdos."); return; } const item: PlanItem = { id: makeId(), ...planForm, year }; setDb(prev => ({ ...prev, plans: [...prev.plans, item] })); setPlanForm({ classId: "", term: "1º bimestre", modality: "Futsal", objective: "", contents: "", assessment: "" }); setNotice("Planejamento registrado."); }\n  function deletePlan(id: string) { if (window.confirm("Excluir este planejamento?")) setDb(prev => ({ ...prev, plans: prev.plans.filter(p => p.id !== id) })); }
 
   return (
     <div className="app-shell">
@@ -132,7 +132,7 @@ function App() {
             <div className="section-heading"><div><h2>Seu espaço pedagógico</h2><p>Acesse os módulos para organizar o trabalho.</p></div></div>
             <div className="module-grid">{navigation.slice(1).map((item,index)=><button className="module-card" key={item.id} onClick={()=>setActive(item.id)}><span className="module-icon">{item.icon}</span><span className="module-number">0{index+1}</span><strong>{item.label}</strong><small>Acessar módulo <span>↗</span></small></button>)}</div>
           </>}
-          {active === "turmas" && <div className="workspace-card">
+          {active === "planejamento" && <div className="workspace-card"><div className="workspace-head"><div><h2>Planejamento pedagógico</h2><p>Registre objetivos, conteúdos e avaliação por turma e bimestre.</p></div><span className="year-pill">{year}</span></div>{db.classes.length===0 ? <div className="empty-list">Cadastre uma escola e uma turma antes de criar o planejamento.</div> : <form className="plan-form" onSubmit={savePlan}><label>Turma *<select value={planForm.classId} onChange={e=>setPlanForm({...planForm,classId:e.target.value})}><option value="">Selecione a turma</option>{db.classes.filter(c=>c.year===year).map(c=><option key={c.id} value={c.id}>{c.name} · {schoolName(c.schoolId)}</option>)}</select></label><div className="form-two"><label>Período<select value={planForm.term} onChange={e=>setPlanForm({...planForm,term:e.target.value})}>{["1º bimestre","2º bimestre","3º bimestre","4º bimestre"].map(t=><option key={t}>{t}</option>)}</select></label><label>Modalidade esportiva<select value={planForm.modality} onChange={e=>setPlanForm({...planForm,modality:e.target.value})}>{["Futsal","Handebol","Basquetebol","Voleibol","Futebol","Atletismo","Esportes de precisão","Outro"].map(t=><option key={t}>{t}</option>)}</select></label></div><label>Objetivos de aprendizagem *<textarea value={planForm.objective} onChange={e=>setPlanForm({...planForm,objective:e.target.value})} placeholder="O que os estudantes deverão aprender?" /></label><label>Conteúdos e estratégias *<textarea value={planForm.contents} onChange={e=>setPlanForm({...planForm,contents:e.target.value})} placeholder="Modalidade, jogos, desafios e atividades cooperativas..." /></label><label>Como será avaliado?<textarea value={planForm.assessment} onChange={e=>setPlanForm({...planForm,assessment:e.target.value})} placeholder="Critérios e evidências de aprendizagem (opcional)" /></label><button className="primary-button" type="submit">Salvar planejamento</button></form>}<div className="section-heading"><div><h2>Planejamentos registrados</h2><p>{db.plans.filter(p=>p.year===year).length} registro(s) em {year}</p></div></div><input className="search-input plan-search" value={planSearch} onChange={e=>setPlanSearch(e.target.value)} placeholder="Pesquisar modalidade, turma ou período..." /><div className="record-list">{db.plans.filter(p=>p.year===year && `${p.modality} ${p.term} ${className(p.classId)}`.toLowerCase().includes(planSearch.toLowerCase())).map(p=><div className="plan-record" key={p.id}><div><strong>{p.modality} · {p.term}</strong><span>{className(p.classId)} · {p.year}</span><p><b>Objetivos:</b> {p.objective}</p><p><b>Conteúdos:</b> {p.contents}</p>{p.assessment&&<p><b>Avaliação:</b> {p.assessment}</p>}</div><button className="danger-text" onClick={()=>deletePlan(p.id)}>Excluir</button></div>)}{db.plans.filter(p=>p.year===year).length===0&&<div className="empty-list">Nenhum planejamento registrado para este ano.</div>}</div></div>}\n          {active === "turmas" && <div className="workspace-card">
             <div className="workspace-head"><div><h2>Cadastros escolares</h2><p>Comece cadastrando a escola; depois adicione turmas e estudantes.</p></div><button className="secondary-button" onClick={exportBackup}>↓ Exportar backup</button><label className="secondary-button file-button">↑ Importar backup<input type="file" accept="application/json,.json" onChange={e=>importBackup(e.target.files?.[0])}/></label></div>
             <div className="tabs">{(["schools","classes","students"] as const).map(t=><button key={t} className={tab===t?"tab active":"tab"} onClick={()=>{setTab(t);setSearch("");}}>{t==="schools"?"Escolas":t==="classes"?"Turmas":"Estudantes"} <span>{t==="schools"?db.schools.length:t==="classes"?db.classes.length:db.students.length}</span></button>)}</div>
             <div className="toolbar"><input className="search-input" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar cadastro..."/>{tab==="classes"&&<select value={schoolFilter} onChange={e=>setSchoolFilter(e.target.value)}><option value="all">Todas as escolas</option>{db.schools.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>}{tab==="students"&&<select value={classFilter} onChange={e=>setClassFilter(e.target.value)}><option value="all">Todas as turmas</option>{db.classes.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>}<button className="primary-button" onClick={()=>openForm(tab==="schools"?"school":tab==="classes"?"class":"student")}>+ Novo {tab==="schools"?"escola":tab==="classes"?"turma":"estudante"}</button></div>
