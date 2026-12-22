@@ -85,12 +85,15 @@ function App() {
   const [secondsLeft,setSecondsLeft]=useState(600),[running,setRunning]=useState(false),[timeoutSeconds,setTimeoutSeconds]=useState(60),[timeoutRunning,setTimeoutRunning]=useState(false);
   const [eventType,setEventType]=useState("Ponto/gol"),[eventTeam,setEventTeam]=useState("A"),[athlete,setAthlete]=useState(""),[eventNote,setEventNote]=useState("");
   const [events,setEvents]=useState<{id:string;period:number;team:string;type:string;athlete:string;note:string;time:string}[]>([]);
+  const [exclusions,setExclusions]=useState<{id:string;team:string;athlete:string;remaining:number}[]>([]);
+  const [rotationA,setRotationA]=useState(0),[rotationB,setRotationB]=useState(0);
 
   const current = sectionText[active];
 
   useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch { setNotice("Falha ao salvar neste dispositivo. Exporte um backup."); } }, [db]);
   useEffect(()=>{if(!running)return;const t=window.setInterval(()=>setSecondsLeft(v=>{if(v<=1){setRunning(false);return 0;}return v-1;}),1000);return()=>window.clearInterval(t);},[running]);
   useEffect(()=>{if(!timeoutRunning)return;const t=window.setInterval(()=>setTimeoutSeconds(v=>{if(v<=1){setTimeoutRunning(false);return 0;}return v-1;}),1000);return()=>window.clearInterval(t);},[timeoutRunning]);
+  useEffect(()=>{if(!exclusions.length)return;const t=window.setInterval(()=>setExclusions(prev=>prev.map(x=>({...x,remaining:Math.max(0,x.remaining-1)})).filter(x=>x.remaining>0)),1000);return()=>window.clearInterval(t);},[exclusions.length>0]);
 
   const filteredSchools = useMemo(() => db.schools.filter(s => `${s.name} ${s.city}`.toLowerCase().includes(search.toLowerCase())), [db.schools, search]);
   const filteredClasses = useMemo(() => db.classes.filter(c => (schoolFilter === "all" || c.schoolId === schoolFilter) && `${c.name} ${c.grade} ${c.shift}`.toLowerCase().includes(search.toLowerCase())), [db.classes, schoolFilter, search]);
@@ -163,8 +166,8 @@ function App() {
   function deleteAssessment(id: string) { if (window.confirm("Excluir esta avaliação?")) setDb(prev => ({ ...prev, assessments: prev.assessments.filter(a => a.id !== id) })); }
   const formatClock=(v:number)=>String(Math.floor(v/60)).padStart(2,"0")+":"+String(v%60).padStart(2,"0");
   function changePeriod(n:number){setRunning(false);setPeriod(Math.max(1,Math.min(periodCount,n)));setSecondsLeft(periodMinutes*60);}
-  function recordEvent(){setEvents(prev=>[{id:makeId(),period,team:eventTeam,type:eventType,athlete:athlete.trim(),note:eventNote.trim(),time:new Date().toLocaleTimeString("pt-BR")},...prev]);if(eventType==="Ponto/gol"){if(eventTeam==="A")setScoreA(v=>v+1);else setScoreB(v=>v+1);}setAthlete("");setEventNote("");}
-  function resetMatch(){if(!window.confirm("Zerar placar, cronômetros e eventos?"))return;setRunning(false);setTimeoutRunning(false);setScoreA(0);setScoreB(0);setPeriod(1);setSecondsLeft(periodMinutes*60);setTimeoutSeconds(60);setEvents([]);}
+  function recordEvent(){const player=athlete.trim();setEvents(prev=>[{id:makeId(),period,team:eventTeam,type:eventType,athlete:player,note:eventNote.trim(),time:new Date().toLocaleTimeString("pt-BR")},...prev]);if(eventType==="Ponto/gol"){if(eventTeam==="A")setScoreA(v=>v+1);else setScoreB(v=>v+1);}if(eventType==="Exclusão de 2 minutos")setExclusions(prev=>[...prev,{id:makeId(),team:eventTeam,athlete:player||"Atleta não identificado",remaining:120}]);setAthlete("");setEventNote("");}
+  function resetMatch(){if(!window.confirm("Zerar placar, cronômetros e eventos?"))return;setRunning(false);setTimeoutRunning(false);setScoreA(0);setScoreB(0);setPeriod(1);setSecondsLeft(periodMinutes*60);setTimeoutSeconds(60);setEvents([]);setExclusions([]);setRotationA(0);setRotationB(0);}
 
   return (
     <div className="app-shell">
@@ -206,8 +209,10 @@ function App() {
               <div className="score-team"><input aria-label="Equipe B" value={teamB} onChange={e=>setTeamB(e.target.value)}/><strong>{scoreB}</strong><div>{[1,2,3].map(n=><button key={n} onClick={()=>setScoreB(v=>v+n)}>+{n}</button>)}<button className="minus" onClick={()=>setScoreB(v=>Math.max(0,v-1))}>−1</button></div></div>
             </div>
             <div className="period-controls"><button disabled={period===1} onClick={()=>changePeriod(period-1)}>← Anterior</button><button disabled={period===periodCount} onClick={()=>changePeriod(period+1)}>Próximo →</button><button onClick={()=>{setRunning(false);setPeriod(1);setSecondsLeft(periodMinutes*60);}}>Reiniciar partida</button><button className="danger-text" onClick={resetMatch}>Zerar tudo</button><button onClick={()=>document.documentElement.requestFullscreen?.()}>Tela cheia</button></div>
+            {sport==="Voleibol"&&<div className="rotation-panel"><strong>Controle de rotação · Voleibol</strong><div><span>{teamA}: rotação {rotationA||"posição inicial"}</span><button onClick={()=>setRotationA(v=>v%6+1)}>Registrar rotação</button></div><div><span>{teamB}: rotação {rotationB||"posição inicial"}</span><button onClick={()=>setRotationB(v=>v%6+1)}>Registrar rotação</button></div><small>Use o controle após a equipe conquistar o direito ao saque. A rotação é um apoio de registro, não substitui a arbitragem.</small></div>}
             <div className="timeout-panel"><strong>Tempo técnico</strong><span>{formatClock(timeoutSeconds)}</span><button onClick={()=>setTimeoutRunning(v=>!v)} disabled={!timeoutSeconds}>{timeoutRunning?"Pausar":"Iniciar"}</button><button onClick={()=>{setTimeoutRunning(false);setTimeoutSeconds(60);}}>Reiniciar 1 min</button></div>
             <div className="event-form"><h3>Registrar ocorrência</h3><div className="score-config"><label>Tipo<select value={eventType} onChange={e=>setEventType(e.target.value)}>{["Ponto/gol","Falta","Cartão amarelo","Cartão vermelho","Exclusão de 2 minutos","Observação"].map(x=><option key={x}>{x}</option>)}</select></label><label>Equipe<select value={eventTeam} onChange={e=>setEventTeam(e.target.value)}><option value="A">{teamA}</option><option value="B">{teamB}</option></select></label><label>Atleta / camisa<input value={athlete} onChange={e=>setAthlete(e.target.value)} placeholder="Nome ou número"/></label></div><label>Detalhe<input value={eventNote} onChange={e=>setEventNote(e.target.value)}/></label><button className="primary-button" onClick={recordEvent}>Adicionar ocorrência</button></div>
+            <div className="exclusion-panel"><h3>Exclusões em andamento</h3>{exclusions.length===0?<small>Nenhuma exclusão ativa.</small>:exclusions.map(x=><div key={x.id}><strong>{x.team==="A"?teamA:teamB}</strong><span>{x.athlete}</span><b>{formatClock(x.remaining)}</b><button onClick={()=>setExclusions(prev=>prev.filter(y=>y.id!==x.id))}>Encerrar</button></div>)}</div>
             <div className="event-list"><h3>Histórico da partida</h3>{events.length===0?<div className="empty-list">Nenhuma ocorrência registrada.</div>:events.map(ev=><div className="event-row" key={ev.id}><strong>{ev.type}</strong><span>{ev.team==="A"?teamA:teamB} · {ev.athlete||"Atleta não informado"} · período {ev.period}</span><small>{ev.time}{ev.note?" · "+ev.note:""}</small></div>)}</div>
             <p className="score-note">Placar e ocorrências ficam nesta sessão do navegador e não entram no backup pedagógico.</p>
           </div>}
