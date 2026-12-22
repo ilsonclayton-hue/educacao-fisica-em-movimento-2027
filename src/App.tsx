@@ -135,7 +135,7 @@ function App() {
     } else if (type === "class") {
       const studentIds = db.students.filter(st => st.classId === id).map(st => st.id);
       setDb(prev => ({ ...prev, classes: prev.classes.filter(x => x.id !== id), students: prev.students.filter(x => x.classId !== id), plans: prev.plans.filter(x => x.classId !== id), lessons: prev.lessons.filter(x => x.classId !== id), assessments: prev.assessments.filter(x => x.classId !== id && !studentIds.includes(x.studentId)) }));
-    } else setDb(prev => ({ ...prev, students: prev.students.filter(x => x.id !== id), assessments: prev.assessments.filter(x => x.studentId !== id) }));
+    } else setDb(prev => ({ ...prev, students: prev.students.filter(x => x.id !== id), assessments: prev.assessments.filter(x => x.studentId !== id), lessons: prev.lessons.map(lesson => ({ ...lesson, presentIds: lesson.presentIds.filter(studentId => studentId !== id) })) }));
     setNotice("Registro excluído.");
   }
   function exportBackup() {
@@ -169,11 +169,14 @@ function App() {
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
+        if (!parsed || typeof parsed !== "object") throw new Error("Formato inválido");
         const data = parsed.data ?? parsed;
-        if (!Array.isArray(data.schools) || !Array.isArray(data.classes) || !Array.isArray(data.students)) throw new Error("Formato inválido");
+        if (!data || typeof data !== "object" || !Array.isArray(data.schools) || !Array.isArray(data.classes) || !Array.isArray(data.students)) throw new Error("Formato inválido");
+        if (![...data.schools, ...data.classes, ...data.students].every(item => item && typeof item === "object" && typeof item.id === "string")) throw new Error("Registros inválidos");
         data.plans = Array.isArray(data.plans) ? data.plans : [];
         data.lessons = Array.isArray(data.lessons) ? data.lessons : [];
         data.assessments = Array.isArray(data.assessments) ? data.assessments : [];
+        if (![...data.plans, ...data.lessons, ...data.assessments].every(item => item && typeof item === "object" && typeof item.id === "string")) throw new Error("Registros inválidos");
         if (window.confirm("A importação substituirá os cadastros atuais deste navegador. Deseja continuar?")) {
           setDb(data); setNotice("Backup importado com sucesso.");
         }
