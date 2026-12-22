@@ -127,9 +127,12 @@ function App() {
     if (!window.confirm(message)) return;
     if (type === "school") {
       const classIds = db.classes.filter(c => c.schoolId === id).map(c => c.id);
-      setDb(prev => ({ schools: prev.schools.filter(x => x.id !== id), classes: prev.classes.filter(x => x.schoolId !== id), students: prev.students.filter(x => !classIds.includes(x.classId)) }));
-    } else if (type === "class") setDb(prev => ({ ...prev, classes: prev.classes.filter(x => x.id !== id), students: prev.students.filter(x => x.classId !== id) }));
-    else setDb(prev => ({ ...prev, students: prev.students.filter(x => x.id !== id) }));
+      const studentIds = db.students.filter(st => classIds.includes(st.classId)).map(st => st.id);
+      setDb(prev => ({ ...prev, schools: prev.schools.filter(x => x.id !== id), classes: prev.classes.filter(x => x.schoolId !== id), students: prev.students.filter(x => !classIds.includes(x.classId)), plans: prev.plans.filter(x => !classIds.includes(x.classId)), lessons: prev.lessons.filter(x => !classIds.includes(x.classId)), assessments: prev.assessments.filter(x => !classIds.includes(x.classId) && !studentIds.includes(x.studentId)) }));
+    } else if (type === "class") {
+      const studentIds = db.students.filter(st => st.classId === id).map(st => st.id);
+      setDb(prev => ({ ...prev, classes: prev.classes.filter(x => x.id !== id), students: prev.students.filter(x => x.classId !== id), plans: prev.plans.filter(x => x.classId !== id), lessons: prev.lessons.filter(x => x.classId !== id), assessments: prev.assessments.filter(x => x.classId !== id && !studentIds.includes(x.studentId)) }));
+    } else setDb(prev => ({ ...prev, students: prev.students.filter(x => x.id !== id), assessments: prev.assessments.filter(x => x.studentId !== id) }));
     setNotice("Registro excluído.");
   }
   function exportBackup() {
