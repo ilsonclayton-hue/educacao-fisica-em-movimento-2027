@@ -1,7 +1,13 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 type Section = "inicio" | "planejamento" | "atividades" | "turmas" | "diario" | "avaliacoes" | "placar";
+type School = { id: string; name: string; city: string; notes: string };
+type ClassGroup = { id: string; schoolId: string; name: string; grade: string; shift: string; year: string };
+type Student = { id: string; classId: string; name: string; registration: string; notes: string };
+type Database = { schools: School[]; classes: ClassGroup[]; students: Student[] };
 
+const STORAGE_KEY = "ef-em-movimento-2027-v1";
+const emptyDb: Database = { schools: [], classes: [], students: [] };
 const navigation: { id: Section; label: string; icon: string }[] = [
   { id: "inicio", label: "Visão geral", icon: "⌂" },
   { id: "planejamento", label: "Planejamento", icon: "▤" },
@@ -11,73 +17,140 @@ const navigation: { id: Section; label: string; icon: string }[] = [
   { id: "avaliacoes", label: "Avaliações", icon: "◎" },
   { id: "placar", label: "Placar e cronômetro", icon: "◷" },
 ];
-
 const sectionText: Record<Section, { title: string; subtitle: string }> = {
   inicio: { title: "Visão geral", subtitle: "Organize o ano letivo e acompanhe seu trabalho pedagógico." },
   planejamento: { title: "Planejamento", subtitle: "Estruture o planejamento anual, bimestral e as aulas." },
   atividades: { title: "Banco de atividades", subtitle: "Modalidades esportivas como eixo principal; propostas complementares como alternativas." },
-  turmas: { title: "Escolas e turmas", subtitle: "Organize suas escolas, turmas e grupos de estudantes." },
+  turmas: { title: "Escolas e turmas", subtitle: "Cadastre escolas, organize turmas e mantenha os estudantes vinculados." },
   diario: { title: "Diário e frequência", subtitle: "Registre aulas realizadas, conteúdos e presença." },
   avaliacoes: { title: "Avaliações", subtitle: "Acompanhe a aprendizagem e a evolução dos estudantes." },
   placar: { title: "Placar e cronômetro", subtitle: "Ferramentas de apoio para jogos e atividades esportivas." },
 };
+const makeId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+function readDatabase(): Database {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return emptyDb;
+    const parsed = JSON.parse(raw) as Partial<Database>;
+    return { schools: parsed.schools ?? [], classes: parsed.classes ?? [], students: parsed.students ?? [] };
+  } catch { return emptyDb; }
+}
 
 function App() {
   const [active, setActive] = useState<Section>("inicio");
   const [year, setYear] = useState("2027");
+  const [db, setDb] = useState<Database>(readDatabase);
+  const [tab, setTab] = useState<"schools" | "classes" | "students">("schools");
+  const [search, setSearch] = useState("");
+  const [schoolFilter, setSchoolFilter] = useState("all");
+  const [classFilter, setClassFilter] = useState("all");
+  const [editing, setEditing] = useState<{ type: "school" | "class" | "student"; id?: string } | null>(null);
+  const [form, setForm] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState("");
   const current = sectionText[active];
+
+  useEffect(() => { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); }, [db]);
+
+  const filteredSchools = useMemo(() => db.schools.filter(s => `${s.name} ${s.city}`.toLowerCase().includes(search.toLowerCase())), [db.schools, search]);
+  const filteredClasses = useMemo(() => db.classes.filter(c => (schoolFilter === "all" || c.schoolId === schoolFilter) && `${c.name} ${c.grade} ${c.shift}`.toLowerCase().includes(search.toLowerCase())), [db.classes, schoolFilter, search]);
+  const filteredStudents = useMemo(() => db.students.filter(s => (classFilter === "all" || s.classId === classFilter) && s.name.toLowerCase().includes(search.toLowerCase())), [db.students, classFilter, search]);
+
+  function openForm(type: "school" | "class" | "student", id?: string) {
+    const record = type === "school" ? db.schools.find(x => x.id === id) : type === "class" ? db.classes.find(x => x.id === id) : db.students.find(x => x.id === id);
+    setForm(record ? { ...record } as unknown as Record<string, string> : type === "class" ? { schoolId: db.schools[0]?.id ?? "", year, shift: "Manhã" } : type === "student" ? { classId: db.classes[0]?.id ?? "" } : {});
+    setEditing({ type, id });
+  }
+  function saveForm() {
+    if (!editing) return;
+    const id = editing.id ?? makeId();
+    if (editing.type === "school") {
+      if (!form.name?.trim()) return setNotice("Informe o nome da escola.");
+      const item: School = { id, name: form.name.trim(), city: form.city?.trim() ?? "", notes: form.notes?.trim() ?? "" };
+      setDb(prev => ({ ...prev, schools: editing.id ? prev.schools.map(x => x.id === id ? item : x) : [...prev.schools, item] }));
+    } else if (editing.type === "class") {
+      if (!form.name?.trim() || !form.schoolId) return setNotice("Informe o nome da turma e selecione a escola.");
+      const item: ClassGroup = { id, schoolId: form.schoolId, name: form.name.trim(), grade: form.grade?.trim() ?? "", shift: form.shift ?? "Manhã", year: form.year ?? year };
+      setDb(prev => ({ ...prev, classes: editing.id ? prev.classes.map(x => x.id === id ? item : x) : [...prev.classes, item] }));
+    } else {
+      if (!form.name?.trim() || !form.classId) return setNotice("Informe o nome do estudante e selecione a turma.");
+      const item: Student = { id, classId: form.classId, name: form.name.trim(), registration: form.registration?.trim() ?? "", notes: form.notes?.trim() ?? "" };
+      setDb(prev => ({ ...prev, students: editing.id ? prev.students.map(x => x.id === id ? item : x) : [...prev.students, item] }));
+    }
+    setEditing(null); setNotice("Registro salvo com sucesso.");
+  }
+  function removeRecord(type: "school" | "class" | "student", id: string) {
+    const message = type === "school" ? "Excluir esta escola e todas as suas turmas e estudantes?" : type === "class" ? "Excluir esta turma e seus estudantes?" : "Excluir este estudante?";
+    if (!window.confirm(message)) return;
+    if (type === "school") {
+      const classIds = db.classes.filter(c => c.schoolId === id).map(c => c.id);
+      setDb(prev => ({ schools: prev.schools.filter(x => x.id !== id), classes: prev.classes.filter(x => x.schoolId !== id), students: prev.students.filter(x => !classIds.includes(x.classId)) }));
+    } else if (type === "class") setDb(prev => ({ ...prev, classes: prev.classes.filter(x => x.id !== id), students: prev.students.filter(x => x.classId !== id) }));
+    else setDb(prev => ({ ...prev, students: prev.students.filter(x => x.id !== id) }));
+    setNotice("Registro excluído.");
+  }
+  function exportBackup() {
+    const blob = new Blob([JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), data: db }, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob); const link = document.createElement("a");
+    link.href = url; link.download = `backup-educacao-fisica-${year}.json`; link.click(); URL.revokeObjectURL(url);
+  }
+  function importBackup(file?: File) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        const data = parsed.data ?? parsed;
+        if (!Array.isArray(data.schools) || !Array.isArray(data.classes) || !Array.isArray(data.students)) throw new Error("Formato inválido");
+        if (window.confirm("A importação substituirá os cadastros atuais deste navegador. Deseja continuar?")) {
+          setDb(data); setNotice("Backup importado com sucesso.");
+        }
+      } catch { setNotice("Não foi possível importar. Verifique se o arquivo é um backup válido."); }
+    };
+    reader.readAsText(file);
+  }
+
+  const schoolName = (id: string) => db.schools.find(x => x.id === id)?.name ?? "Escola não encontrada";
+  const className = (id: string) => db.classes.find(x => x.id === id)?.name ?? "Turma não encontrada";
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark">EF</div>
-          <div><strong>Educação Física</strong><span>EM MOVIMENTO · 2027</span></div>
-        </div>
+        <div className="brand"><div className="brand-mark">EF</div><div><strong>Educação Física</strong><span>EM MOVIMENTO · 2027</span></div></div>
         <div className="nav-caption">ESPAÇO DE TRABALHO</div>
-        <nav aria-label="Navegação principal">
-          {navigation.map((item) => (
-            <button key={item.id} className={active === item.id ? "nav-item active" : "nav-item"} onClick={() => setActive(item.id)}>
-              <span className="nav-icon">{item.icon}</span>{item.label}
-            </button>
-          ))}
-        </nav>
+        <nav aria-label="Navegação principal">{navigation.map(item => <button key={item.id} className={active === item.id ? "nav-item active" : "nav-item"} onClick={() => { setActive(item.id); setSearch(""); }}><span className="nav-icon">{item.icon}</span>{item.label}</button>)}</nav>
         <div className="sidebar-bottom"><span className="status-dot" /> Dados neste dispositivo</div>
       </aside>
-
       <main className="main-content">
-        <header className="topbar">
-          <div className="breadcrumb">Educação Física <span>/</span> {current.title}</div>
-          <label className="year-select">Ano letivo
-            <select value={year} onChange={(e) => setYear(e.target.value)}><option>2027</option><option>2028</option><option>2029</option></select>
-          </label>
-        </header>
-
+        <header className="topbar"><div className="breadcrumb">Educação Física <span>/</span> {current.title}</div><label className="year-select">Ano letivo <select value={year} onChange={e => setYear(e.target.value)}><option>2027</option><option>2028</option><option>2029</option></select></label></header>
         <section className="page">
-          <div className="welcome-row">
-            <div><div className="eyebrow">PLANEJAMENTO ESCOLAR</div><h1>{current.title}</h1><p>{current.subtitle}</p></div>
-            <div className="year-pill">{year}</div>
-          </div>
-
-          {active === "inicio" ? (
-            <>
-              <div className="hero-card">
-                <div className="hero-copy"><span className="hero-kicker">SEU ANO, SEU PLANEJAMENTO</span><h2>Ensinar, movimentar<br />e acompanhar.</h2><p>Um espaço para transformar o planejamento em experiências de aprendizagem.</p><button className="primary-button" onClick={() => setActive("planejamento")}>Começar planejamento <span>→</span></button></div>
-                <div className="hero-art" aria-hidden="true"><div className="court court-one" /><div className="court court-two" /><div className="ball">●</div></div>
-              </div>
-              <div className="section-heading"><div><h2>Seu espaço pedagógico</h2><p>Acesse os módulos para organizar o trabalho.</p></div></div>
-              <div className="module-grid">
-                {navigation.slice(1).map((item, index) => <button className="module-card" key={item.id} onClick={() => setActive(item.id)}><span className="module-icon">{item.icon}</span><span className="module-number">0{index + 1}</span><strong>{item.label}</strong><small>Acessar módulo <span>↗</span></small></button>)}
-              </div>
-            </>
-          ) : (
-            <div className="empty-state"><div className="empty-icon">{navigation.find(n => n.id === active)?.icon}</div><h2>Módulo em construção</h2><p>Esta área será implementada em etapas, mantendo os dados e as decisões pedagógicas organizados.</p><button className="secondary-button" onClick={() => setActive("inicio")}>Voltar à visão geral</button></div>
-          )}
-          <footer>Educação Física em Movimento 2027 <span>•</span> Primeira versão em desenvolvimento</footer>
+          <div className="welcome-row"><div><div className="eyebrow">PLANEJAMENTO ESCOLAR</div><h1>{current.title}</h1><p>{current.subtitle}</p></div><div className="year-pill">{year}</div></div>
+          {notice && <div className="notice" role="status"><span>{notice}</span><button onClick={() => setNotice("")} aria-label="Fechar aviso">×</button></div>}
+          {active === "inicio" && <>
+            <div className="hero-card"><div className="hero-copy"><span className="hero-kicker">SEU ANO, SEU PLANEJAMENTO</span><h2>Ensinar, movimentar<br />e acompanhar.</h2><p>Um espaço para transformar o planejamento em experiências de aprendizagem.</p><button className="primary-button" onClick={() => setActive("turmas")}>Cadastrar escolas e turmas <span>→</span></button></div><div className="hero-art" aria-hidden="true"><div className="court court-one" /><div className="court court-two" /><div className="ball">●</div></div></div>
+            <div className="stats-grid"><div className="stat-card"><span>Escolas</span><strong>{db.schools.length}</strong></div><div className="stat-card"><span>Turmas</span><strong>{db.classes.length}</strong></div><div className="stat-card"><span>Estudantes</span><strong>{db.students.length}</strong></div></div>
+            <div className="section-heading"><div><h2>Seu espaço pedagógico</h2><p>Acesse os módulos para organizar o trabalho.</p></div></div>
+            <div className="module-grid">{navigation.slice(1).map((item,index)=><button className="module-card" key={item.id} onClick={()=>setActive(item.id)}><span className="module-icon">{item.icon}</span><span className="module-number">0{index+1}</span><strong>{item.label}</strong><small>Acessar módulo <span>↗</span></small></button>)}</div>
+          </>}
+          {active === "turmas" && <div className="workspace-card">
+            <div className="workspace-head"><div><h2>Cadastros escolares</h2><p>Comece cadastrando a escola; depois adicione turmas e estudantes.</p></div><button className="secondary-button" onClick={exportBackup}>↓ Exportar backup</button><label className="secondary-button file-button">↑ Importar backup<input type="file" accept="application/json,.json" onChange={e=>importBackup(e.target.files?.[0])}/></label></div>
+            <div className="tabs">{(["schools","classes","students"] as const).map(t=><button key={t} className={tab===t?"tab active":"tab"} onClick={()=>{setTab(t);setSearch("");}}>{t==="schools"?"Escolas":t==="classes"?"Turmas":"Estudantes"} <span>{t==="schools"?db.schools.length:t==="classes"?db.classes.length:db.students.length}</span></button>)}</div>
+            <div className="toolbar"><input className="search-input" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar cadastro..."/>{tab==="classes"&&<select value={schoolFilter} onChange={e=>setSchoolFilter(e.target.value)}><option value="all">Todas as escolas</option>{db.schools.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>}{tab==="students"&&<select value={classFilter} onChange={e=>setClassFilter(e.target.value)}><option value="all">Todas as turmas</option>{db.classes.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>}<button className="primary-button" onClick={()=>openForm(tab==="schools"?"school":tab==="classes"?"class":"student")}>+ Novo {tab==="schools"?"escola":tab==="classes"?"turma":"estudante"}</button></div>
+            {tab==="schools"&&<div className="record-list">{filteredSchools.map(s=><div className="record-row" key={s.id}><div className="record-avatar">E</div><div className="record-main"><strong>{s.name}</strong><span>{s.city||"Cidade não informada"} · {db.classes.filter(c=>c.schoolId===s.id).length} turma(s)</span></div><div className="record-actions"><button onClick={()=>openForm("school",s.id)}>Editar</button><button className="danger-text" onClick={()=>removeRecord("school",s.id)}>Excluir</button></div></div>)}{filteredSchools.length===0&&<div className="empty-list">Nenhuma escola cadastrada. Use “Novo escola” para começar.</div>}</div>}
+            {tab==="classes"&&<div className="record-list">{filteredClasses.map(c=><div className="record-row" key={c.id}><div className="record-avatar">T</div><div className="record-main"><strong>{c.name} {c.grade&&<small>· {c.grade}</small>}</strong><span>{schoolName(c.schoolId)} · {c.shift} · {c.year}</span></div><div className="record-meta">{db.students.filter(s=>s.classId===c.id).length} estudante(s)</div><div className="record-actions"><button onClick={()=>openForm("class",c.id)}>Editar</button><button className="danger-text" onClick={()=>removeRecord("class",c.id)}>Excluir</button></div></div>)}{filteredClasses.length===0&&<div className="empty-list">{db.schools.length===0?"Cadastre uma escola antes de criar turmas.":"Nenhuma turma encontrada."}</div>}</div>}
+            {tab==="students"&&<div className="record-list">{filteredStudents.map(s=><div className="record-row" key={s.id}><div className="record-avatar">A</div><div className="record-main"><strong>{s.name}</strong><span>{className(s.classId)} {s.registration&&"· Matrícula: "+s.registration}</span></div><div className="record-actions"><button onClick={()=>openForm("student",s.id)}>Editar</button><button className="danger-text" onClick={()=>removeRecord("student",s.id)}>Excluir</button></div></div>)}{filteredStudents.length===0&&<div className="empty-list">{db.classes.length===0?"Cadastre uma turma antes de adicionar estudantes.":"Nenhum estudante encontrado."}</div>}</div>}
+          </div>}
+          {active!=="inicio"&&active!=="turmas"&&<div className="empty-state"><div className="empty-icon">{navigation.find(n=>n.id===active)?.icon}</div><h2>Módulo em construção</h2><p>Esta área será implementada em etapas, mantendo os dados e as decisões pedagógicas organizados.</p><button className="secondary-button" onClick={()=>setActive("inicio")}>Voltar à visão geral</button></div>}
+          <footer>Educação Física em Movimento 2027 <span>•</span> Desenvolvimento contínuo</footer>
         </section>
       </main>
+      {editing&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setEditing(null);}}><form className="modal-card" onSubmit={e=>{e.preventDefault();saveForm();}}><div className="modal-heading"><div><span className="eyebrow">CADASTRO</span><h2>{editing.id?"Editar":"Novo"} {editing.type==="school"?"escola":editing.type==="class"?"turma":"estudante"}</h2></div><button type="button" className="close-button" onClick={()=>setEditing(null)}>×</button></div>
+        {editing.type==="school"&&<><label>Nome da escola *<input autoFocus value={form.name??""} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Ex.: Escola Municipal..." /></label><label>Cidade<input value={form.city??""} onChange={e=>setForm({...form,city:e.target.value})} placeholder="Cidade" /></label><label>Observações<textarea value={form.notes??""} onChange={e=>setForm({...form,notes:e.target.value})} /></label></>}
+        {editing.type==="class"&&<><label>Escola *<select value={form.schoolId??""} onChange={e=>setForm({...form,schoolId:e.target.value})}><option value="">Selecione a escola</option>{db.schools.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label>Nome da turma *<input autoFocus value={form.name??""} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Ex.: 6º ano A" /></label><label>Ano/série<input value={form.grade??""} onChange={e=>setForm({...form,grade:e.target.value})} placeholder="Ex.: 6º ano" /></label><div className="form-two"><label>Turno<select value={form.shift??"Manhã"} onChange={e=>setForm({...form,shift:e.target.value})}><option>Manhã</option><option>Tarde</option><option>Noite</option><option>Integral</option></select></label><label>Ano letivo<input value={form.year??year} onChange={e=>setForm({...form,year:e.target.value})}/></label></div></>}
+        {editing.type==="student"&&<><label>Turma *<select value={form.classId??""} onChange={e=>setForm({...form,classId:e.target.value})}><option value="">Selecione a turma</option>{db.classes.map(c=><option key={c.id} value={c.id}>{c.name} — {schoolName(c.schoolId)}</option>)}</select></label><label>Nome completo *<input autoFocus value={form.name??""} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Nome do estudante" /></label><label>Matrícula (opcional)<input value={form.registration??""} onChange={e=>setForm({...form,registration:e.target.value})} /></label><label>Observações<textarea value={form.notes??""} onChange={e=>setForm({...form,notes:e.target.value})}/></label></>}
+        <div className="modal-actions"><button type="button" className="secondary-button" onClick={()=>setEditing(null)}>Cancelar</button><button type="submit" className="primary-button">Salvar cadastro</button></div>
+      </form></div>}
     </div>
   );
 }
-
 export default App;
