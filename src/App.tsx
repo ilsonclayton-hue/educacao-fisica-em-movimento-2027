@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
-type Section = "inicio" | "planejamento" | "atividades" | "turmas" | "diario" | "avaliacoes" | "placar";
+type Section = "inicio" | "planejamento" | "atividades" | "turmas" | "diario" | "avaliacoes" | "placar" | "relatorios";
 type School = { id: string; name: string; city: string; notes: string };
 type ClassGroup = { id: string; schoolId: string; name: string; grade: string; shift: string; year: string };
 type Student = { id: string; classId: string; name: string; registration: string; notes: string };
@@ -19,6 +19,7 @@ const navigation: { id: Section; label: string; icon: string }[] = [
   { id: "diario", label: "Diário e frequência", icon: "☷" },
   { id: "avaliacoes", label: "Avaliações", icon: "◎" },
   { id: "placar", label: "Placar e cronômetro", icon: "◷" },
+  { id: "relatorios", label: "Relatórios", icon: "▥" },
 ];
 const sectionText: Record<Section, { title: string; subtitle: string }> = {
   inicio: { title: "Visão geral", subtitle: "Organize o ano letivo e acompanhe seu trabalho pedagógico." },
@@ -28,6 +29,7 @@ const sectionText: Record<Section, { title: string; subtitle: string }> = {
   diario: { title: "Diário e frequência", subtitle: "Registre aulas realizadas, conteúdos e presença." },
   avaliacoes: { title: "Avaliações", subtitle: "Acompanhe a aprendizagem e a evolução dos estudantes." },
   placar: { title: "Placar e cronômetro", subtitle: "Ferramentas de apoio para jogos e atividades esportivas." },
+  relatorios: { title: "Relatórios", subtitle: "Consolide registros de aulas, frequência, planejamento e avaliações." },
 };
 
 type Activity = { id: string; title: string; category: "Esportiva" | "Complementar"; focus: string; description: string; adaptations: string };
@@ -80,6 +82,7 @@ function App() {
   const [lessonFilter, setLessonFilter] = useState("all");
   const [assessmentForm, setAssessmentForm] = useState({ classId: "", studentId: "", term: "1º bimestre", date: new Date().toISOString().slice(0,10), criterion: "Participação e cooperação", level: "Em desenvolvimento", evidence: "", nextStep: "" });
   const [assessmentFilter, setAssessmentFilter] = useState("all");
+  const [reportClass,setReportClass]=useState("all");
   const [sport,setSport]=useState("Futsal"),[teamA,setTeamA]=useState("Equipe A"),[teamB,setTeamB]=useState("Equipe B");
   const [scoreA,setScoreA]=useState(0),[scoreB,setScoreB]=useState(0),[periodMinutes,setPeriodMinutes]=useState(10),[periodCount,setPeriodCount]=useState(2),[period,setPeriod]=useState(1);
   const [secondsLeft,setSecondsLeft]=useState(600),[running,setRunning]=useState(false),[timeoutSeconds,setTimeoutSeconds]=useState(60),[timeoutRunning,setTimeoutRunning]=useState(false);
@@ -204,6 +207,22 @@ function App() {
             {tab==="students"&&<div className="record-list">{filteredStudents.map(s=><div className="record-row" key={s.id}><div className="record-avatar">A</div><div className="record-main"><strong>{s.name}</strong><span>{className(s.classId)} {s.registration&&"· Matrícula: "+s.registration}</span></div><div className="record-actions"><button onClick={()=>openForm("student",s.id)}>Editar</button><button className="danger-text" onClick={()=>removeRecord("student",s.id)}>Excluir</button></div></div>)}{filteredStudents.length===0&&<div className="empty-list">{db.classes.length===0?"Cadastre uma turma antes de adicionar estudantes.":"Nenhum estudante encontrado."}</div>}</div>}
           </div>}
 
+          {active==="relatorios"&&<div className="workspace-card report-workspace">
+            <div className="report-toolbar"><label>Turma<select value={reportClass} onChange={e=>setReportClass(e.target.value)}><option value="all">Todas as turmas</option>{db.classes.map(c=><option key={c.id} value={c.id}>{c.name} — {schoolName(c.schoolId)}</option>)}</select></label><button className="primary-button" onClick={()=>window.print()}>Imprimir / salvar PDF</button></div>
+            <div className="report-heading"><span className="eyebrow">ANO LETIVO {year}</span><h2>Relatório pedagógico</h2><p>Resumo dos registros cadastrados no Educação Física em Movimento.</p></div>
+            <div className="report-stats">
+              <div><strong>{db.schools.length}</strong><span>Escolas</span></div>
+              <div><strong>{db.classes.length}</strong><span>Turmas</span></div>
+              <div><strong>{db.students.length}</strong><span>Estudantes</span></div>
+              <div><strong>{db.plans.filter(x=>x.year===year&&(reportClass==="all"||x.classId===reportClass)).length}</strong><span>Planejamentos</span></div>
+              <div><strong>{db.lessons.filter(x=>reportClass==="all"||x.classId===reportClass).length}</strong><span>Aulas registradas</span></div>
+              <div><strong>{db.assessments.filter(x=>x.year===year&&(reportClass==="all"||x.classId===reportClass)).length}</strong><span>Avaliações</span></div>
+            </div>
+            <section className="report-section"><h3>Frequência por turma</h3>{db.classes.filter(c=>reportClass==="all"||c.id===reportClass).map(c=>{const lessons=db.lessons.filter(l=>l.classId===c.id);const students=db.students.filter(st=>st.classId===c.id);const possible=lessons.length*students.length;const present=lessons.reduce((sum,l)=>sum+l.presentIds.filter(id=>students.some(st=>st.id===id)).length,0);return <div className="report-line" key={c.id}><strong>{c.name}</strong><span>{lessons.length} aulas · {present}/{possible} presenças registradas</span><b>{possible?Math.round(present/possible*100)+"%":"—"}</b></div>})}{db.classes.length===0&&<p>Nenhuma turma cadastrada.</p>}</section>
+            <section className="report-section"><h3>Planejamentos por turma</h3>{db.classes.filter(c=>reportClass==="all"||c.id===reportClass).map(c=><div className="report-line" key={c.id}><strong>{c.name}</strong><span>{db.plans.filter(p=>p.classId===c.id&&p.year===year).length} planejamentos no ano {year}</span></div>)}</section>
+            <section className="report-section"><h3>Avaliações por nível de aprendizagem</h3>{["Iniciando","Em desenvolvimento","Consolidando","Ampliado"].map(level=><div className="report-line" key={level}><strong>{level}</strong><span>{db.assessments.filter(a=>a.year===year&&a.level===level&&(reportClass==="all"||a.classId===reportClass)).length} registros</span></div>)}</section>
+            <p className="report-footnote">A frequência é calculada a partir das aulas e presenças registradas. O relatório não substitui os registros oficiais exigidos pela rede de ensino.</p>
+          </div>}
           {active==="placar"&&<div className="workspace-card scoreboard">
             <div className="score-config"><label>Modalidade<select value={sport} onChange={e=>setSport(e.target.value)}>{["Futsal","Handebol","Basquetebol","Voleibol","Futebol","Outra"].map(x=><option key={x}>{x}</option>)}</select></label><label>Duração (min)<input type="number" min="1" max="90" value={periodMinutes} onChange={e=>{const n=Math.max(1,Number(e.target.value)||1);setPeriodMinutes(n);setRunning(false);setSecondsLeft(n*60);}}/></label><label>Períodos/sets<select value={periodCount} onChange={e=>{setPeriodCount(Number(e.target.value));setPeriod(1);setRunning(false);}}>{[1,2,3,4,5].map(n=><option key={n}>{n}</option>)}</select></label></div>
             <div className="scoreboard-display">
@@ -219,7 +238,7 @@ function App() {
             <div className="event-list"><h3>Histórico da partida</h3>{events.length===0?<div className="empty-list">Nenhuma ocorrência registrada.</div>:events.map(ev=><div className="event-row" key={ev.id}><strong>{ev.type}</strong><span>{ev.team==="A"?teamA:teamB} · {ev.athlete||"Atleta não informado"} · período {ev.period}</span><small>{ev.time}{ev.note?" · "+ev.note:""}</small></div>)}</div>
             <p className="score-note">Placar e ocorrências ficam nesta sessão do navegador e não entram no backup pedagógico.</p>
           </div>}
-          {active!=="inicio"&&active!=="turmas"&&active!=="planejamento"&&active!=="atividades"&&active!=="diario"&&active!=="avaliacoes"&&active!=="placar"&&<div className="empty-state"><div className="empty-icon">{navigation.find(n=>n.id===active)?.icon}</div><h2>Módulo em construção</h2><p>Esta área será implementada em etapas, mantendo os dados e as decisões pedagógicas organizados.</p><button className="secondary-button" onClick={()=>setActive("inicio")}>Voltar à visão geral</button></div>}
+          {active!=="inicio"&&active!=="turmas"&&active!=="planejamento"&&active!=="atividades"&&active!=="diario"&&active!=="avaliacoes"&&active!=="placar"&&active!=="relatorios"&&<div className="empty-state"><div className="empty-icon">{navigation.find(n=>n.id===active)?.icon}</div><h2>Módulo em construção</h2><p>Esta área será implementada em etapas, mantendo os dados e as decisões pedagógicas organizados.</p><button className="secondary-button" onClick={()=>setActive("inicio")}>Voltar à visão geral</button></div>}
           <footer>Educação Física em Movimento 2027 <span>•</span> Desenvolvimento contínuo</footer>
         </section>
       </main>
