@@ -35,7 +35,7 @@ export default function ScoreboardTimer(){
  function changeSport(v:string){const p=presets[v];setSport(v);setMinutes(p.minutes);setPeriodCount(p.periods);setPeriod(1);setRemaining(p.minutes*60);setRunning(false);setFinished(false);endHandled.current=false}
  function changePeriod(n:number){const next=Math.max(1,Math.min(periodCount,n));setRunning(false);setPeriod(next);setRemaining(minutes*60);setFinished(false);endHandled.current=false}
  function resetMatch(){setRunning(false);setTimeoutRunning(false);setPeriod(1);setRemaining(minutes*60);setTimeoutLeft(timeoutLength);setScoreA(0);setScoreB(0);setFoulsA(0);setFoulsB(0);setYellowA(0);setYellowB(0);setRedA(0);setRedB(0);setRotationA(0);setRotationB(0);setEvents([]);setExclusions([]);setStats([]);setHistory([]);setFinished(false);endHandled.current=false}
- function register(){const who=athlete.trim()||"Atleta não informado";const at=new Date().toLocaleTimeString("pt-BR");const base={id:crypto.randomUUID(),period,team:eventTeam,athlete:who,note,at,clock:fmt(remaining)};
+ function register(){const who=athlete.trim()||"Atleta não informado";const at=new Date().toLocaleTimeString("pt-BR");const base={id:crypto.randomUUID(),period,team:eventTeam,type:eventType,athlete:who,note,at,clock:fmt(remaining)};
   if(eventType==="Gol/ponto"){const pts=sport==="Basquetebol"? (Number(note)||2):1;if(eventTeam==="A")setScoreA(v=>v+pts);else setScoreB(v=>v+pts);addStat(eventTeam,who,"goals")}
   if(eventType==="Falta"){eventTeam==="A"?setFoulsA(v=>v+1):setFoulsB(v=>v+1);addStat(eventTeam,who,"fouls")}
   if(eventType==="Cartão amarelo"){eventTeam==="A"?setYellowA(v=>v+1):setYellowB(v=>v+1);addStat(eventTeam,who,"yellow")}
