@@ -143,6 +143,26 @@ function App() {
     const url = URL.createObjectURL(blob); const link = document.createElement("a");
     link.href = url; link.download = `backup-educacao-fisica-${year}.json`; link.click(); URL.revokeObjectURL(url);
   }
+  function exportAttendanceCsv() {
+    const selectedClasses = db.classes.filter(c => reportClass === "all" || c.id === reportClass);
+    const rows = [["Escola","Turma","Ano","Data","Modalidade","Conteúdo","Estudante","Matrícula","Frequência"]];
+    for (const c of selectedClasses) {
+      const students = db.students.filter(st => st.classId === c.id);
+      const lessons = db.lessons.filter(l => l.classId === c.id);
+      for (const lesson of lessons) {
+        for (const student of students) {
+          rows.push([schoolName(c.schoolId),c.name,year,lesson.date,lesson.modality,lesson.content,student.name,student.registration,lesson.presentIds.includes(student.id)?"Presente":"Ausente"]);
+        }
+      }
+    }
+    const csv = "\uFEFF" + rows.map(row => row.map(value => '"' + String(value ?? "").replace(/"/g,'""') + '"').join(";")).join("\r\n");
+    const blob = new Blob([csv],{type:"text/csv;charset=utf-8;"});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url; link.download = `frequencia-${year}.csv`; link.click();
+    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+
   function importBackup(file?: File) {
     if (!file) return;
     const reader = new FileReader();
@@ -208,7 +228,7 @@ function App() {
           </div>}
 
           {active==="relatorios"&&<div className="workspace-card report-workspace">
-            <div className="report-toolbar"><label>Turma<select value={reportClass} onChange={e=>setReportClass(e.target.value)}><option value="all">Todas as turmas</option>{db.classes.map(c=><option key={c.id} value={c.id}>{c.name} — {schoolName(c.schoolId)}</option>)}</select></label><button className="primary-button" onClick={()=>window.print()}>Imprimir / salvar PDF</button></div>
+            <div className="report-toolbar"><label>Turma<select value={reportClass} onChange={e=>setReportClass(e.target.value)}><option value="all">Todas as turmas</option>{db.classes.map(c=><option key={c.id} value={c.id}>{c.name} — {schoolName(c.schoolId)}</option>)}</select></label><div className="report-actions"><button className="secondary-button" onClick={exportAttendanceCsv}>Exportar frequência CSV</button><button className="primary-button" onClick={()=>window.print()}>Imprimir / salvar PDF</button></div></div>
             <div className="report-heading"><span className="eyebrow">ANO LETIVO {year}</span><h2>Relatório pedagógico</h2><p>Resumo dos registros cadastrados no Educação Física em Movimento.</p></div>
             <div className="report-stats">
               <div><strong>{db.schools.length}</strong><span>Escolas</span></div>
